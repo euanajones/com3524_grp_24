@@ -85,7 +85,7 @@ WATER_BANK_WIDTH = 10
 # --- Intervention: water drops ---
 # The 500x500 grid covers 50km x 50km, so each cell is 100m x 100m (0.01 km^2)
 CELL_SIZE_M = 100
-DROP_WIDTH_M = 200                 # every drop is a 100m wide strip (1 cell)
+DROP_WIDTH_M = 200                 # every drop is a 200m wide strip (2 cells)
 MAX_DROP_AREA_KM2 = 12.5           # total budget, e.g. one 500m x 25000m line
 DROP_WIDTH_CELLS = DROP_WIDTH_M // CELL_SIZE_M
 MAX_DROP_CELLS = int(round(MAX_DROP_AREA_KM2 * 1e6 / CELL_SIZE_M ** 2))
@@ -94,22 +94,20 @@ INITIAL_MOISTURE = 5              # moisture given to a cell when water is dropp
 BANK_MOISTURE = INITIAL_MOISTURE     # starting moisture of the waterlogged ground around water
 HEAT_EVAPORATION_RATE = 0.05       # extra moisture lost per burning neighbour (steam)
 
-# Each drop is a 500m wide rectangle:
+# Each drop is a 200m wide strip:
 #   row, col    - top-left cell of the rectangle
 #   length_m    - length of the strip in metres
 #   orientation - 'H' (runs east-west) or 'V' (runs north-south)
 #   generation  - generation the water is dropped on
 # The total area of all drops must not exceed MAX_DROP_AREA_KM2.
-WATER_DROPS = [
-    dict(row=345, col=0, length_m=5000, orientation='H', generation=0),
-    dict(row=347, col=0, length_m=5000, orientation='H', generation=0),
-    dict(row=75, col=0, length_m=5000, orientation='H', generation=0),
-    dict(row=77, col=0, length_m=5000, orientation='H', generation=0),
-    dict(row=345, col=250, length_m=12500, orientation='H', generation=0),
-    dict(row=347, col=250, length_m=12500, orientation='H', generation=0),
-    dict(row=347, col=400, length_m=10000, orientation='H', generation=0),
-    dict(row=349, col=400, length_m=7500, orientation='H', generation=0)
-]
+# A closed ring of water round the town, 8 cells (800 m) wide, 10.88 km^2 in total.
+# Each side is 4 strips side by side.
+WATER_DROPS = (
+    [dict(row=r, col=178, length_m=4200, orientation='H', generation=0) for r in (428, 430, 432, 434)] +   # north
+    [dict(row=r, col=178, length_m=4200, orientation='H', generation=0) for r in (462, 464, 466, 468)] +   # south
+    [dict(row=436, col=c, length_m=2600, orientation='V', generation=0) for c in (178, 180, 182, 184)] +   # west
+    [dict(row=436, col=c, length_m=2600, orientation='V', generation=0) for c in (212, 214, 216, 218)]     # east
+)
 
 # Intervention: forest extension
 # Extra dense forest as (row_start, row_end, col_start, col_end) rectangles. Empty = the original map.
