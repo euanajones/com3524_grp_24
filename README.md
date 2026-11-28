@@ -54,7 +54,7 @@ started the tool from. The message appears when you close the tool's window. For
 default settings:
 
 ```text
-Fire from the power plant reached the town at step 484 (161 hours, 6.7 days)
+Fire from the power plant reached the town at step 725 (242 hours, 10.1 days)
 ```
 
 The exact step changes a little from run to run, because the fire spreads randomly.
@@ -120,6 +120,9 @@ Leave both lists empty (`[]`) to run the original map.
 - `generation`: the step on which the water is dropped. Use 0 for the start of the fire.
 
 If the strips cover more than 12.5 km² in total, the model refuses to run and shows an error.
+
+The default is a closed ring of water round the town, dropped at the start: 16 strips, 800 m wide,
+10.88 km² in total. Set `WATER_DROPS = []` to run without a water drop.
 
 ## How the model works
 
