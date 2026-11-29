@@ -353,7 +353,7 @@ def gen_slope_angles(elevation):
         angles.append(np.degrees(np.arctan((elevation - neighb_elev) / dist)))
     return angles
 
-def decamara_function(ignition_prob, slope_angle, c1=0.045, c2=0.131, a=0.078, wind_speed=WIND_SPEED, wind_angle=0):
+def dacamara_function(ignition_prob, slope_angle, c1=0.045, c2=0.131, a=0.078, wind_speed=WIND_SPEED, wind_angle=0):
     """Alexandridis et al. (2008) spread probability, as used by Freire & DaCamara (2019):
     p_burn = p0 * (1 + p_veg) * (1 + p_den) * p_wind * p_slope
     ignition_prob is the precomputed p0 * (1 + p_veg) * (1 + p_den) for each cell (see IGNITION).
@@ -388,7 +388,7 @@ def transition_function(grid, neighbourstates, neighbourcounts, ignition_prob, b
     not_ignited = np.ones(grid.shape)
     for neighbour, direction, diagonal, slope_angle in zip(neighbourstates, SPREAD_DIRECTIONS, DIAGONAL, slope_angles):
         wind_angle = calculate_wind_angle(WIND_DIRECTION, direction)
-        p = decamara_function(ignition_prob, slope_angle, wind_angle=wind_angle)
+        p = dacamara_function(ignition_prob, slope_angle, wind_angle=wind_angle)
         if diagonal:
             p = p * DIAGONAL_FACTOR
         not_ignited *= np.where(neighbour == BURNING, 1 - p, 1.0)
