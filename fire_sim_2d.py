@@ -200,14 +200,14 @@ def gen_map():
     map[75:300, 50:125] = FOREST
     map[300:350, 50:250] = FOREST
     map[100:150, 325:450] = FOREST
-    # Extra forest (lakes are drawn over it)
+    map[225 - CANYON_WIDTH:250 + CANYON_WIDTH, 250 - CANYON_WIDTH:450 + CANYON_WIDTH] = CANYON
+    map[225:250, 250:450] = GRASS
+    # Extra forest goes after the canyon so it can replace the canyon grass. Lakes, firebreaks and
+    # the town are drawn over it.
     for r0, r1, c0, c1 in FOREST_EXTENSIONS:
         map[r0:r1, c0:c1] = FOREST
     for r0, r1, c0, c1 in WATER_BODIES:
         map[r0:r1, c0:c1] = WATER
-
-    map[225 - CANYON_WIDTH:250 + CANYON_WIDTH, 250 - CANYON_WIDTH:450 + CANYON_WIDTH] = CANYON
-    map[225:250, 250:450] = GRASS
     for r0, r1, c0, c1 in FIREBREAKS:
         map[r0:r1, c0:c1] = FIREBREAK
     r0, r1, c0, c1 = TOWN_AREA
