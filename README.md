@@ -17,7 +17,6 @@ tests the effect of wind direction, an aerial water drop, extra forest and fireb
 | File | What it is |
 |---|---|
 | `fire_sim_2d.py` | **The model.** Run this one. |
-| `team24_terrain.py`, `terrains.py` | An early prototype. These files are not used by the final model. |
 
 ## Requirements
 
