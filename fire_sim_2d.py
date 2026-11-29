@@ -17,7 +17,9 @@ import capyle.utils as utils
 import numpy as np
 import math
 
-WATER, CHAPARRAL, GRASS, FOREST, CANYON, TOWN, BURNING, BURNT, WATERLOGGED, FIREBREAK = range(10)
+WATER, CHAPARRAL, GRASS, FOREST, CANYON, TOWN, BURNING, BURNT, WATERLOGGED, FIREBREAK, SMOULDERING = range(11)
+# A cell on fire is first BURNING (flaming), which spreads fire to its neighbours, then SMOULDERING,
+# which keeps burning until its burn time runs out but no longer spreads fire.
 CANYON_WIDTH = 10
 
 # Fire sources from the brief: top-left corner of the 3x3 block of cells set alight at step 0
@@ -39,7 +41,9 @@ RECOVERY_RATE = 0.004
 REGROWTH_PROBABILITY = 0.001
 
 N, NE, E, SE, S, SW, W, NW = 0, 45, 90, 135, 180, 225, 270, 315
-WIND_DIRECTION = SE
+# The direction the wind blows towards. The brief's map shows a northerly prevailing wind,
+# which blows towards the south.
+WIND_DIRECTION = S
 # Wind speed (m/s); 8 m/s is the wind-driven threshold in Freire & DaCamara (2019).
 WIND_SPEED = 8
 
@@ -72,6 +76,11 @@ IGNITION = P0 * (1 + P_VEG) * (1 + P_DEN)
 BURN_HOURS = np.array([0,    3 * 24,   6,    30 * 24, 3 * 24, 0])
 BURN_STEPS = BURN_HOURS * STEPS_PER_HOUR   # grass 18, chaparral 216, forest 2160 steps
 
+# Only the first part of a cell's burn time is flaming and spreads fire; the rest is smouldering.
+# 6 hours is the brief's burn time for grass ("several hours"), so grass flames for its whole burn.
+FLAMING_HOURS = 6
+FLAMING_STEPS = FLAMING_HOURS * STEPS_PER_HOUR   # 18 steps
+
 CANYON_DEPTH = 5
 
 # Bodies of water as (row_start, row_end, col_start, col_end) rectangles
@@ -92,7 +101,11 @@ MAX_DROP_CELLS = int(round(MAX_DROP_AREA_KM2 * 1e6 / CELL_SIZE_M ** 2))
 
 INITIAL_MOISTURE = 5              # moisture given to a cell when water is dropped on it
 BANK_MOISTURE = INITIAL_MOISTURE     # starting moisture of the waterlogged ground around water
-HEAT_EVAPORATION_RATE = 0.05       # extra moisture lost per burning neighbour (steam)
+HEAT_EVAPORATION_RATE = 0.05       # extra moisture lost per flaming neighbour (steam)
+# Dropped water also evaporates on its own and is gone after DRY_HOURS. The lake banks are kept
+# wet by the lake, so they only dry out next to a fire.
+DRY_HOURS = 24
+NATURAL_EVAPORATION_RATE = INITIAL_MOISTURE / (DRY_HOURS * STEPS_PER_HOUR)   # moisture lost per step
 
 # Each drop is a 200m wide strip:
 #   row, col    - top-left cell of the rectangle
@@ -102,11 +115,16 @@ HEAT_EVAPORATION_RATE = 0.05       # extra moisture lost per burning neighbour (
 # The total area of all drops must not exceed MAX_DROP_AREA_KM2.
 # A closed ring of water round the town, 8 cells (800 m) wide, 10.88 km^2 in total.
 # Each side is 4 strips side by side.
+# Dropped water dries out after DRY_HOURS, so it only helps if it is dropped just before the fire
+# arrives. With the default settings the fire reaches the town at about step 483 without a drop,
+# so the ring is dropped at step 471, about 4 hours earlier. Change DROP_STEP if you change the
+# wind or the fire source.
+DROP_STEP = 471
 WATER_DROPS = (
-    [dict(row=r, col=178, length_m=4200, orientation='H', generation=0) for r in (428, 430, 432, 434)] +   # north
-    [dict(row=r, col=178, length_m=4200, orientation='H', generation=0) for r in (462, 464, 466, 468)] +   # south
-    [dict(row=436, col=c, length_m=2600, orientation='V', generation=0) for c in (178, 180, 182, 184)] +   # west
-    [dict(row=436, col=c, length_m=2600, orientation='V', generation=0) for c in (212, 214, 216, 218)]     # east
+    [dict(row=r, col=178, length_m=4200, orientation='H', generation=DROP_STEP) for r in (428, 430, 432, 434)] +   # north
+    [dict(row=r, col=178, length_m=4200, orientation='H', generation=DROP_STEP) for r in (462, 464, 466, 468)] +   # south
+    [dict(row=436, col=c, length_m=2600, orientation='V', generation=DROP_STEP) for c in (178, 180, 182, 184)] +   # west
+    [dict(row=436, col=c, length_m=2600, orientation='V', generation=DROP_STEP) for c in (212, 214, 216, 218)]     # east
 )
 
 # Intervention: forest extension
@@ -132,7 +150,8 @@ def setup(args):
     config.title = "Modelling a Forest Fire using Cellular Automata"
     config.dimensions = 2
 
-    config.states = (WATER, CHAPARRAL, GRASS, FOREST, CANYON, TOWN, BURNING, BURNT, WATERLOGGED, FIREBREAK)
+    config.states = (WATER, CHAPARRAL, GRASS, FOREST, CANYON, TOWN, BURNING, BURNT, WATERLOGGED, FIREBREAK,
+                     SMOULDERING)
     fire_start = gen_initial_grid(gen_map())
 
     # Apply the waterlogged banks and any drops scheduled for generation 0 so they
@@ -162,6 +181,7 @@ def setup(args):
         (50/255, 50/255, 50/255), # Burnt
         (135/255, 206/255, 250/255), # Waterlogged
         (240/255, 220/255, 170/255), # Firebreak (cleared ground)
+        (130/255, 0/255, 0/255), # Smouldering (dark red)
     ]
 
     # ----------------------------------------------------------------------
@@ -272,6 +292,20 @@ def apply_water_banks(grid, moisture, terrain):
         g[vegetation] = WATERLOGGED
         wet[vegetation] = BANK_MOISTURE
 
+_bank_mask = None
+
+def bank_mask(shape):
+    """True on the ground round each lake that the lake keeps wet (worked out once, then reused)"""
+    global _bank_mask
+    if _bank_mask is None:
+        mask = np.zeros(shape, dtype=bool)
+        h, w = shape
+        for r0, r1, c0, c1 in WATER_BODIES:
+            mask[max(r0 - WATER_BANK_WIDTH, 0):min(r1 + WATER_BANK_WIDTH, h),
+                 max(c0 - WATER_BANK_WIDTH, 0):min(c1 + WATER_BANK_WIDTH, w)] = True
+        _bank_mask = mask
+    return _bank_mask
+
 def gen_elevation_map(shape):
     """Return the height of every cell.
 
@@ -338,14 +372,14 @@ def calculate_wind_angle(wind_direction, spread_direction):
     return math.radians(diff)
 
 def transition_function(grid, neighbourstates, neighbourcounts, ignition_prob, burn_time_left, regrowth,
-                        slope_angles, moisture, terrain, generation, town_arrival):
+                        slope_angles, moisture, terrain, generation, town_arrival, burn_age):
     # generation is a 1-element array so the count persists between calls
     generation[0] += 1
     apply_water_drops(grid, moisture, terrain, generation[0])
 
-    burning_neighbours = neighbourcounts[BURNING]
-    unburnt = grid < BURNING
-    burning = grid == BURNING
+    # Only flaming (BURNING) cells spread fire and heat wet ground; smouldering cells do not
+    flaming_neighbours = neighbourcounts[BURNING]
+    on_fire = (grid == BURNING) | (grid == SMOULDERING)
     burnt = grid == BURNT
 
     # Waterlogged cells sit outside this range, so they have 0% flammability until dry
@@ -360,10 +394,14 @@ def transition_function(grid, neighbourstates, neighbourcounts, ignition_prob, b
         not_ignited *= np.where(neighbour == BURNING, 1 - p, 1.0)
     ignite = flammable & (np.random.rand(*grid.shape) < 1 - not_ignited)
 
-    # Each burning cell counts down its remaining burn time (in steps) and goes out at 0
-    burn_time_left[burning] -= 1
-    burnt_out = burning & (burn_time_left <= 0)
+    # Each cell on fire counts down its remaining burn time (in steps) and goes out at 0.
+    # After FLAMING_STEPS it stops flaming and smoulders for the rest of its burn time.
+    burn_time_left[on_fire] -= 1
+    burn_age[on_fire] += 1
+    burnt_out = on_fire & (burn_time_left <= 0)
 
+    grid[on_fire & (burn_age >= FLAMING_STEPS)] = SMOULDERING
+    burn_age[ignite] = 0
     grid[ignite] = BURNING
     grid[burnt_out] = BURNT
 
@@ -380,10 +418,11 @@ def transition_function(grid, neighbourstates, neighbourcounts, ignition_prob, b
     burn_time_left[reborn] = BURN_STEPS[CHAPARRAL]
     regrowth[reborn] = 0
 
-    # Waterlogged cells dry out slowly, and faster next to fire as the water turns to steam.
-    # Once the moisture reaches 0 the cell returns to its original terrain and can burn again.
+    # Dropped water evaporates on its own, and all wet ground dries faster next to flames as the
+    # water turns to steam. Once the moisture reaches 0 the cell returns to its original terrain.
     waterlogged = grid == WATERLOGGED
-    moisture[waterlogged] -= HEAT_EVAPORATION_RATE * burning_neighbours[waterlogged] + (0.5 * HEAT_EVAPORATION_RATE * burnt[waterlogged])
+    moisture[waterlogged] -= HEAT_EVAPORATION_RATE * flaming_neighbours[waterlogged]
+    moisture[waterlogged & ~bank_mask(grid.shape)] -= NATURAL_EVAPORATION_RATE
     dried = waterlogged & (moisture <= 0)
     moisture[dried] = 0
     grid[dried] = terrain[dried]
@@ -412,10 +451,11 @@ def main():
     apply_water_drops(initial, moisture, terrain, 0)
     generation = np.zeros(1, dtype=int)
     town_arrival = np.zeros(1, dtype=int)   # step the fire first touches the town (0 = not yet)
+    burn_age = np.zeros(map.shape, dtype=int)   # steps each cell has been on fire
 
     # Create grid object using parameters from config + transition function
     grid = Grid2D(config, (transition_function, ignition_prob, burn_time_left, regrowth, slope_angles,
-                           moisture, terrain, generation, town_arrival))
+                           moisture, terrain, generation, town_arrival, burn_age))
 
     # Run the CA, save grid state every generation to timeline
     timeline = grid.run()

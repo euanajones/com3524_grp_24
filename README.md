@@ -54,7 +54,7 @@ started the tool from. The message appears when you close the tool's window. For
 default settings:
 
 ```text
-Fire from the power plant reached the town at step 725 (242 hours, 10.1 days)
+Fire from the power plant reached the town at step 544 (181 hours, 7.6 days)
 ```
 
 The exact step changes a little from run to run, because the fire spreads randomly.
@@ -79,7 +79,8 @@ is opened.
 | Dark green | Dense forest (burns for 30 days, hard to ignite) |
 | Light brown | Canyon walls |
 | Black | Town |
-| Red | Burning |
+| Red | Burning (flaming): spreads fire to its neighbours |
+| Dark red | Smouldering: still burning, but no longer spreads fire |
 | Dark grey | Burnt out |
 | Light blue | Waterlogged ground (lake banks and water drops); cannot burn until it dries |
 | Pale sand | Firebreak (cleared ground that never burns) |
@@ -91,7 +92,7 @@ All settings are constants near the top of `fire_sim_2d.py`.
 | Question | Setting | How to use it |
 |---|---|---|
 | 1. Time to reach the town from each source | `FIRE_START` | `POWER_PLANT` (north-west corner) or `INCINERATOR` (north-east corner) |
-| 2. Effect of wind direction | `WIND_DIRECTION` | One of `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW` |
+| 2. Effect of wind direction | `WIND_DIRECTION` | One of `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW` (default `S`) |
 | 2. Wind strength | `WIND_SPEED` | In m/s (default 8) |
 | 3. Water drop (12.5 km²) | `WATER_DROPS` | A list of strips; see below |
 | 4. Extra forest | `FOREST_EXTENSIONS` | A list of rectangles; see below |
@@ -100,6 +101,8 @@ All settings are constants near the top of `fire_sim_2d.py`.
 **Wind direction is the direction the wind blows *towards*.** For example, `WIND_DIRECTION = SW` is a
 wind blowing towards the south-west, which weather reports call a north-easterly wind. The town is
 south-west of the incinerator, so `SW` brings the fire to the town fastest.
+
+The default is `S`, the northerly prevailing wind shown on the brief's map.
 
 **Rectangles** (`FOREST_EXTENSIONS`, `FIREBREAKS`) are written as
 `(row_start, row_end, col_start, col_end)`. The end values are not included. For example, this ring of
@@ -121,12 +124,19 @@ Leave both lists empty (`[]`) to run the original map.
 
 If the strips cover more than 12.5 km² in total, the model refuses to run and shows an error.
 
-The default is a closed ring of water round the town, dropped at the start: 16 strips, 800 m wide,
-10.88 km² in total. Set `WATER_DROPS = []` to run without a water drop.
+Dropped water evaporates and is gone after 24 hours (`DRY_HOURS`). It dries faster next to flames. So
+a drop only slows the fire if it lands shortly before the fire arrives. A drop made 36 hours or more
+before the fire arrives has no effect.
+
+The default is a closed ring of water round the town: 16 strips, 800 m wide, 10.88 km² in total. It is
+dropped at step 471 (`DROP_STEP`), about 4 hours before the fire would reach the town with the default
+settings, and delays the fire by about 20 hours. If you change the wind or the fire source, the fire
+arrives at a different time, so change `DROP_STEP` to match. Set `WATER_DROPS = []` to run without a
+water drop.
 
 ## How the model works
 
-Each step, an unburnt cell next to a burning cell catches fire with a probability from the spread
+Each step, an unburnt cell next to a flaming (red) cell catches fire with a probability from the spread
 equation of Alexandridis et al. (2008), as used by Freire & DaCamara (2019):
 
 ```text
@@ -140,6 +150,15 @@ p = P0 × (1 + p_veg) × (1 + p_den) × p_wind × p_slope
 - `p_slope` comes from a height map. It makes fire spread faster uphill, for example up the canyon walls.
 - Diagonal neighbours are further away, so their probability is multiplied by 1/√2.
 
-The chances from all burning neighbours are combined as `1 − Π(1 − p)`. A cell keeps burning for the
-time its terrain burns for, given in the brief, and then becomes burnt out. Burnt cells can slowly
-regrow as chaparral.
+The chances from all flaming neighbours are combined as `1 − Π(1 − p)`.
+
+A cell burns for the time its terrain burns for, given in the brief, and then becomes burnt out. Only
+the first 6 hours of that are flaming (`FLAMING_HOURS`), when the cell spreads fire. For the rest of the
+time the cell smoulders: it still burns but no longer spreads fire. Grass burns for 6 hours, so it
+flames for its whole burn. Burnt cells can slowly regrow as chaparral.
+
+Waterlogged ground cannot burn. Each flaming neighbour dries it a little faster. Once it is dry, it
+goes back to its original terrain. Dropped water also dries on its own within 24 hours. The banks
+round the lakes are kept wet by the lake, so they only dry next to a fire.
+
+The 6-hour flaming time and the 24-hour drying time are our own assumptions, not taken from a source.
